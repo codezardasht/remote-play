@@ -16,10 +16,6 @@ import com.metallic.chiaki.lib.ConnectInfo
 import com.metallic.chiaki.lib.PsnNative
 import com.metallic.chiaki.stream.StreamActivity
 import kotlinx.coroutines.*
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.SocketTimeoutException
 
 /**
  * Connects to a registered console the way the desktop app does:
@@ -134,43 +130,11 @@ class ConsoleConnector(
 		return ConsoleState.NO_ANSWER
 	}
 
-	/**
-	 * Asks the console directly (unicast discovery, works across subnets) whether it is on.
-	 * Same as consoleAnswersDiscovery in the desktop app: up to 800 ms, resent every 250 ms.
-	 */
-	suspend fun probe(host: String, ps5: Boolean): ConsoleState = withContext(Dispatchers.IO) {
-		val port = if(ps5) 9302 else 987
-		val version = if(ps5) "00030010" else "00020020"
-		val request = "SRCH * HTTP/1.1\ndevice-discovery-protocol-version:$version\n".toByteArray()
-		try
-		{
-			DatagramSocket().use { socket ->
-				socket.soTimeout = 250
-				val address = InetAddress.getByName(host)
-				val buf = ByteArray(2048)
-				repeat(4) {
-					socket.send(DatagramPacket(request, request.size, address, port))
-					try
-					{
-						val packet = DatagramPacket(buf, buf.size)
-						socket.receive(packet)
-						val firstLine = String(packet.data, 0, packet.length).lineSequence().firstOrNull() ?: ""
-						return@withContext when
-						{
-							firstLine.contains(" 200 ") -> ConsoleState.READY
-							firstLine.contains(" 620 ") -> ConsoleState.STANDBY
-							else -> ConsoleState.NO_ANSWER
-						}
-					}
-					catch(e: SocketTimeoutException) { }
-				}
-			}
-		}
-		catch(e: Exception)
-		{
-			Log.w(TAG, "Probe of $host failed: $e")
-		}
-		ConsoleState.NO_ANSWER
+	suspend fun probe(host: String, ps5: Boolean): ConsoleState = when(ConsoleProbe.probe(host, ps5).state)
+	{
+		ConsoleProbe.State.READY -> ConsoleState.READY
+		ConsoleProbe.State.STANDBY -> ConsoleState.STANDBY
+		ConsoleProbe.State.NO_ANSWER -> ConsoleState.NO_ANSWER
 	}
 
 	private fun startStream(connectInfo: ConnectInfo)

@@ -85,22 +85,42 @@ class DisplayHostRecyclerViewAdapter(
 						id)
 				else
 					""
-			it.bottomInfoTextView.text = (host as? DiscoveredDisplayHost)?.discoveredHost?.let { discoveredHost ->
-				if(discoveredHost.runningAppName != null || discoveredHost.runningAppTitleid != null)
-					context.getString(R.string.display_host_app_title_id, discoveredHost.runningAppName ?: "", discoveredHost.runningAppTitleid ?: "")
-				else
-					""
-			} ?: ""
+			// Like the desktop: On / Rest mode / not reachable, and the game that is running
+			val state = when(host)
+			{
+				is DiscoveredDisplayHost -> when(host.discoveredHost.state)
+				{
+					DiscoveryHost.State.READY -> ConsoleProbe.State.READY
+					DiscoveryHost.State.STANDBY -> ConsoleProbe.State.STANDBY
+					else -> null
+				}
+				is ManualDisplayHost -> host.probe?.state
+			}
+			val appName = when(host)
+			{
+				is DiscoveredDisplayHost -> host.discoveredHost.runningAppName
+				is ManualDisplayHost -> host.probe?.runningAppName
+			}
+			val stateText = when(state)
+			{
+				ConsoleProbe.State.READY -> context.getString(R.string.display_host_state_ready)
+				ConsoleProbe.State.STANDBY -> context.getString(R.string.display_host_state_standby)
+				ConsoleProbe.State.NO_ANSWER -> context.getString(R.string.display_host_state_unreachable)
+				null -> context.getString(R.string.display_host_state_checking)
+			}
+			it.bottomInfoTextView.text = if(appName.isNullOrEmpty()) stateText else "$stateText · $appName"
+			it.bottomInfoTextView.setTextColor(androidx.core.content.ContextCompat.getColor(context, when(state)
+			{
+				ConsoleProbe.State.READY -> R.color.hud_good
+				ConsoleProbe.State.STANDBY -> R.color.hud_warn
+				else -> R.color.ps_text_dim
+			}))
 			it.discoveredIndicatorLayout.visibility = if(host is DiscoveredDisplayHost) View.VISIBLE else View.GONE
 			it.stateIndicatorImageView.setImageResource(
 				when
 				{
-					host is DiscoveredDisplayHost -> when(host.discoveredHost.state)
-					{
-						DiscoveryHost.State.STANDBY -> if(host.isPS5) R.drawable.ic_console_ps5_standby else R.drawable.ic_console_standby
-						DiscoveryHost.State.READY -> if(host.isPS5) R.drawable.ic_console_ps5_ready else R.drawable.ic_console_ready
-						else -> if(host.isPS5) R.drawable.ic_console_ps5 else R.drawable.ic_console
-					}
+					state == ConsoleProbe.State.STANDBY -> if(host.isPS5) R.drawable.ic_console_ps5_standby else R.drawable.ic_console_standby
+					state == ConsoleProbe.State.READY -> if(host.isPS5) R.drawable.ic_console_ps5_ready else R.drawable.ic_console_ready
 					host.isPS5 -> R.drawable.ic_console_ps5
 					else -> R.drawable.ic_console
 				}

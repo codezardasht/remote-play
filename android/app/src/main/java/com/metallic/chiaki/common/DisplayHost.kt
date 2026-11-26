@@ -38,7 +38,9 @@ class DiscoveredDisplayHost(
 
 class ManualDisplayHost(
 	override val registeredHost: RegisteredHost?,
-	val manualHost: ManualHost
+	val manualHost: ManualHost,
+	/** Asked directly (works across networks); null until the first answer */
+	val probe: com.metallic.chiaki.main.ConsoleProbe.Result? = null
 ): DisplayHost()
 {
 	override val host get() = manualHost.host
@@ -50,9 +52,9 @@ class ManualDisplayHost(
 		if(other !is ManualDisplayHost)
 			false
 		else
-			other.manualHost == manualHost && other.registeredHost == registeredHost
+			other.manualHost == manualHost && other.registeredHost == registeredHost && other.probe == probe
 
-	override fun hashCode() = 31 * (registeredHost?.hashCode() ?: 0) + manualHost.hashCode()
+	override fun hashCode() = 31 * (31 * (registeredHost?.hashCode() ?: 0) + manualHost.hashCode()) + (probe?.hashCode() ?: 0)
 
 	override fun toString() = "ManualDisplayHost{${registeredHost}, ${manualHost}}"
 }

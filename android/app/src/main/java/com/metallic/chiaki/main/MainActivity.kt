@@ -125,6 +125,7 @@ class MainActivity : AppCompatActivity()
 	{
 		super.onStart()
 		viewModel.discoveryManager.resume()
+		viewModel.startProbing()
 	}
 
 	override fun onStop()
@@ -132,6 +133,7 @@ class MainActivity : AppCompatActivity()
 		super.onStop()
 		connector.cancel()
 		viewModel.discoveryManager.pause()
+		viewModel.stopProbing()
 	}
 
 	private fun setupBackNavigation()
