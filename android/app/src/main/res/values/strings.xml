@@ -61,8 +61,7 @@
     <string name="alert_message_import_failed">Failed to import settings from file:\n%s</string>
     <string name="action_import_failed_ack">Dismiss</string>
     <string name="alert_message_import_psn">PSN login: yes (Remote Play over the internet)</string>
-    <string name="alert_message_import_subtitles">Subtitle translation settings: yes%s</string>
-    <string name="alert_message_import_subtitles_key"> (with Claude API key)</string>
+    <string name="alert_message_import_video">Video: %1$s, %2$d fps</string>
     <string name="preferences_stream_stats_key">stream_stats</string>
     <string name="preferences_stream_stats_title">Show Stream Stats</string>
     <string name="preferences_stream_stats_summary">FPS, resolution, packet loss, bitrate and the reason for any lag</string>
@@ -169,31 +168,6 @@
     <string name="psn_login_success">Logged in to PSN</string>
     <string name="psn_login_failed">PSN login failed: %s</string>
 
-    <!-- Live subtitles (Claude) -->
-    <string name="preferences_category_title_subtitles">Translate Subtitles</string>
-    <string name="preferences_subtitles_enabled_title">Translate Subtitles</string>
-    <string name="preferences_subtitles_enabled_summary">Reads the game\'s English subtitles and shows them in Kurdish Sorani or Arabic, using Claude</string>
-    <string name="preferences_subtitles_language_title">Language</string>
-    <string name="preferences_subtitles_style_title">Style</string>
-    <string name="preferences_subtitles_instant_title">Instant</string>
-    <string name="preferences_subtitles_instant_summary">Show the words while Claude writes them</string>
-    <string name="preferences_subtitles_show_original_title">Show the English line too</string>
-    <string name="preferences_subtitles_show_original_summary">Cover style: a small copy of the original under the translation</string>
-    <string name="preferences_subtitles_model_title">Claude model</string>
-    <string name="preferences_claude_api_key_title">Claude API key</string>
-    <string name="preferences_claude_api_key_dialog">From console.anthropic.com → API Keys. Stored only on this device.</string>
-    <string name="preferences_claude_api_key_summary_empty">Not set</string>
-    <string name="preferences_claude_api_key_summary_set">Set (…%s)</string>
-    <string name="subtitles_missing_key">Add your Claude API key in Settings → Translate Subtitles</string>
-    <string name="subtitles_key_rejected">Claude API key not accepted. Check it in Settings.</string>
-    <string name="subtitles_model_forbidden">This API key may not use %s.</string>
-    <string name="subtitles_model_missing">%s is not available for this API key.</string>
-    <string name="subtitles_busy">Claude is busy right now, some lines are skipped.</string>
-    <string name="subtitles_too_many">Too many requests to Claude, some lines are skipped.</string>
-    <string name="subtitles_no_connection">No connection to Claude (%s)</string>
-    <string name="subtitles_error">Claude error %d</string>
-    <string name="stream_menu_subtitles">Subtitles: %s</string>
-    <string name="stream_menu_subtitles_off">Off</string>
 
     <!-- In-game menu (Back on the remote, or Share + Options) -->
     <string name="stream_menu_title">Remote Play</string>

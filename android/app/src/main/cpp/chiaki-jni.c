@@ -324,11 +324,15 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	jint target_value = E->GetIntField(env, codec_obj, E->GetFieldID(env, codec_class, "value", "I"));
 	connect_info.video_profile.codec = (ChiakiCodec)target_value;
 
+	CHIAKI_LOGI(log, "Requesting video %ux%u at %u fps, %u kbit/s, %s",
+		connect_info.video_profile.width, connect_info.video_profile.height, connect_info.video_profile.max_fps,
+		connect_info.video_profile.bitrate, chiaki_codec_name(connect_info.video_profile.codec));
 	connect_info.video_profile_auto_downgrade = true;
-	// Same as the desktop default: report at most 5% loss so the console doesn't drop the bitrate on every Wi-Fi hiccup
-	connect_info.packet_loss_max = 0.05;
-	// TVs are often on Wi-Fi: when a frame can't be repaired, ask for a keyframe at once instead of showing a broken picture
-	connect_info.enable_idr_on_fec_failure = true;
+	// Same as the desktop settings (packet_loss_reported_max, idr_on_fec_failure): report at most 15% loss so the
+	// console doesn't lower the quality on every hiccup, and don't freeze the picture waiting for a keyframe when a
+	// frame can't be repaired (that froze the picture for ~0.3 s each time); the console repairs the picture itself.
+	connect_info.packet_loss_max = 0.15;
+	connect_info.enable_idr_on_fec_failure = false;
 
 	session = CHIAKI_NEW(AndroidChiakiSession);
 	if(!session)

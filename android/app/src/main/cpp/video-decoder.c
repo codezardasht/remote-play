@@ -9,6 +9,8 @@
 #include <android/native_window_jni.h>
 
 #include <string.h>
+#include <time.h>
+#include <dlfcn.h>
 
 #define INPUT_BUFFER_TIMEOUT_MS 10
 
@@ -24,6 +26,10 @@ ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *dec
 	decoder->target_codec = codec;
 	decoder->shutdown_output = false;
 	atomic_init(&decoder->frames_rendered, 0);
+	atomic_init(&decoder->frames_input, 0);
+	atomic_init(&decoder->input_waits, 0);
+	atomic_init(&decoder->input_wait_max_us, 0);
+	atomic_init(&decoder->input_failed, 0);
 	atomic_init(&decoder->out_width, 0);
 	atomic_init(&decoder->out_height, 0);
 	return chiaki_mutex_init(&decoder->codec_mutex, false);
@@ -127,6 +133,21 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		goto error_codec;
 	}
 
+	// Which decoder Android picked: a software one (c2.android.* / OMX.google.*) can't keep up with 1080p60 on a TV
+	{
+		typedef media_status_t (*GetNameFn)(AMediaCodec *, char **);
+		typedef void (*ReleaseNameFn)(AMediaCodec *, char *);
+		GetNameFn get_name = (GetNameFn)dlsym(RTLD_DEFAULT, "AMediaCodec_getName"); // Android 9+
+		ReleaseNameFn release_name = (ReleaseNameFn)dlsym(RTLD_DEFAULT, "AMediaCodec_releaseName");
+		char *name = NULL;
+		if(get_name && get_name(decoder->codec, &name) == AMEDIA_OK && name)
+		{
+			CHIAKI_LOGI(decoder->log, "Video decoder: %s", name);
+			if(release_name)
+				release_name(decoder->codec, name);
+		}
+	}
+
 	ChiakiErrorCode err = chiaki_thread_create(&decoder->output_thread, android_chiaki_video_decoder_output_thread_func, decoder);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -160,11 +181,25 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
 		goto beach;
 	}
 
+	atomic_fetch_add(&decoder->frames_input, 1);
 	while(buf_size > 0)
 	{
-		ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, INPUT_BUFFER_TIMEOUT_MS * 1000);
+		ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, 0);
 		if(codec_buf_index < 0)
 		{
+			// No free input buffer: wait, but measure it (this is the network thread)
+			struct timespec t0, t1;
+			clock_gettime(CLOCK_MONOTONIC, &t0);
+			codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, INPUT_BUFFER_TIMEOUT_MS * 1000);
+			clock_gettime(CLOCK_MONOTONIC, &t1);
+			unsigned int waited = (unsigned int)((t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000);
+			atomic_fetch_add(&decoder->input_waits, 1);
+			if(waited > atomic_load(&decoder->input_wait_max_us))
+				atomic_store(&decoder->input_wait_max_us, waited);
+		}
+		if(codec_buf_index < 0)
+		{
+			atomic_fetch_add(&decoder->input_failed, 1);
 			CHIAKI_LOGE(decoder->log, "Failed to get input buffer");
 			r = false;
 			goto beach;
@@ -198,6 +233,10 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 {
 	AndroidChiakiVideoDecoder *decoder = user;
 
+	// Frame pacing log: how evenly frames reach the screen (a 60 fps stream should be ~16.7 ms apart)
+	int64_t pace_last_us = 0, pace_start_us = 0, pace_max_gap = 0;
+	int pace_frames = 0, pace_late = 0, pace_very_late = 0;
+
 	while(1)
 	{
 		AMediaCodecBufferInfo info;
@@ -206,7 +245,31 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 		{
 			AMediaCodec_releaseOutputBuffer(decoder->codec, (size_t)status, info.size != 0);
 			if(info.size != 0)
+			{
 				atomic_fetch_add(&decoder->frames_rendered, 1);
+				struct timespec ts;
+				clock_gettime(CLOCK_MONOTONIC, &ts);
+				int64_t now_us = (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+				if(pace_last_us)
+				{
+					int64_t gap = now_us - pace_last_us;
+					if(gap > pace_max_gap) pace_max_gap = gap;
+					if(gap > 25000) pace_late++;
+					if(gap > 50000) pace_very_late++;
+				}
+				else
+					pace_start_us = now_us;
+				pace_last_us = now_us;
+				if(++pace_frames >= 600)
+				{
+					CHIAKI_LOGI(decoder->log, "Video pacing: %d frames in %.2f s, longest gap %d ms, %d gaps over 25 ms, %d over 50 ms; "
+						"%u frames in, %u waited for an input buffer (longest %u ms), %u dropped",
+						pace_frames, (now_us - pace_start_us) / 1e6, (int)(pace_max_gap / 1000), pace_late, pace_very_late,
+						atomic_exchange(&decoder->frames_input, 0), atomic_exchange(&decoder->input_waits, 0),
+						atomic_exchange(&decoder->input_wait_max_us, 0) / 1000, atomic_exchange(&decoder->input_failed, 0));
+					pace_frames = 0; pace_late = 0; pace_very_late = 0; pace_max_gap = 0; pace_start_us = now_us;
+				}
+			}
 			if(info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)
 			{
 				CHIAKI_LOGI(decoder->log, "AMediaCodec reported EOS");

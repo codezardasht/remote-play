@@ -26,6 +26,10 @@ typedef struct android_chiaki_video_decoder_t
 	int32_t target_height;
 	ChiakiCodec target_codec;
 	// Stats for the in-stream HUD, written by the output thread and read from Java
+	atomic_uint frames_input;      // frames handed to the decoder (pacing log)
+	atomic_uint input_waits;       // frames that had to wait for a free decoder input buffer
+	atomic_uint input_wait_max_us; // longest such wait
+	atomic_uint input_failed;      // frames dropped because no input buffer came free
 	atomic_uint frames_rendered; // total frames handed to the screen since the session started
 	atomic_int out_width;
 	atomic_int out_height;

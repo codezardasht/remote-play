@@ -2,14 +2,14 @@
 """Convert the desktop app's Chiaki.conf into the Android app's settings import file.
 
 Carries over registered consoles, manually added hosts, the PSN login
-(account id, access/refresh token) and the subtitle translation settings with the Claude API key, so the Android / Google TV app can stream
+(account id, access/refresh token) and the video settings for local play, so the Android / Google TV app can stream
 and connect over PSN without logging in or registering again.
 
     scripts/desktop-settings-to-android.py [Chiaki.conf] [-o out.json] [--push DEVICE]
 
 --push sends the settings to the app on the device over ADB; the app shows
 what will be imported and asks before importing.
-The output contains secrets (registration keys, PSN tokens, Claude API key): it is written
+The output contains secrets (registration keys, PSN tokens): it is written
 with mode 600 and should not be shared.
 """
 import argparse
@@ -166,24 +166,23 @@ def convert(conf_path):
             "auth_token_expiry": parse_value(s.get("psn_auth_token_expiry", "")) or None,
         }
 
-    subtitles = None
-    if any(k.startswith("subtitles_") or k == "claude_api_key" for k in s):
-        def flag(k, default):
-            return parse_value(s[k]) == "true" if k in s else default
-        subtitles = {
-            "enabled": flag("subtitles_enabled", False),
-            "language": parse_value(s.get("subtitles_language", "ckb")) or "ckb",
-            "model": parse_value(s.get("subtitles_model", "claude-haiku-5-5")) or "claude-haiku-5-5",
-            "style": int(parse_value(s.get("subtitles_style", "0")) or 0),
-            "instant": flag("subtitles_instant", True),
-            "show_original": flag("subtitles_show_original", False),
-            "claude_api_key": parse_value(s.get("claude_api_key", "")) or None,
-        }
+    # Video for local play, as set on the desktop (PS5 keys; PS4 keys as fallback)
+    def first(*keys):
+        for k in keys:
+            if k in s:
+                return parse_value(s[k])
+        return None
+    video = None
+    res = first("resolution_local_ps5", "resolution_local_ps4")
+    fps = first("fps_local_ps5", "fps_local_ps4")
+    if res or fps:
+        video = {"resolution": res or "1080p", "fps": int(fps or 60)}
 
     return {
         "format": "chiaki-settings",
         "version": 3,
-        "settings": {"registered_hosts": registered, "manual_hosts": manual, "psn": psn, "subtitles": subtitles},
+        "settings": {"registered_hosts": registered, "manual_hosts": manual, "psn": psn,
+                     "video": video},
     }
 
 
@@ -207,8 +206,7 @@ def main():
     st = data["settings"]
     print(f"Wrote {args.output}: {len(st['registered_hosts'])} registered console(s), "
           f"{len(st['manual_hosts'])} manual host(s), PSN login: {'yes' if st['psn'] else 'no'}, "
-          f"subtitle settings: {'yes' if st['subtitles'] else 'no'}"
-          f"{' (with Claude API key)' if st['subtitles'] and st['subtitles']['claude_api_key'] else ''}")
+          f"video: {st['video']['resolution'] + ' ' + str(st['video']['fps']) + ' fps' if st['video'] else 'no'}")
 
     if args.push:
         dev = args.push if ":" in args.push else args.push + ":5555"

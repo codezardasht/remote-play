@@ -61,8 +61,6 @@ class StreamActivity : AppCompatActivity()
 
 	private lateinit var preferences: Preferences
 	private lateinit var hud: StreamHud
-	private var subtitles: SubtitleTranslator? = null
-	private var subtitleOverlay: SubtitleOverlay? = null
 	private var tv = false
 	// Set while our own Settings screen is open on top, so the stream keeps running behind it
 	private var keepSessionOnPause = false
@@ -98,9 +96,6 @@ class StreamActivity : AppCompatActivity()
 		setContentView(binding.root)
 
 		viewModel.input.menuRequestCallback = { showStreamMenu() }
-		subtitleOverlay = SubtitleOverlay(binding, preferences).also { overlay ->
-			subtitles = SubtitleTranslator(applicationContext, binding.surfaceView, overlay)
-		}
 		// Ask the TV for its Game Mode (ALLM): no picture processing, which otherwise adds 50-150 ms of lag
 		if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
 			window.setPreferMinimalPostProcessing(true)
@@ -215,10 +210,7 @@ class StreamActivity : AppCompatActivity()
 		super.onPause()
 		uiVisibilityHandler.removeCallbacks(hudRunnable)
 		if(!keepSessionOnPause)
-		{
 			viewModel.session.pause()
-			subtitles?.refresh(false)
-		}
 	}
 
 	override fun onStop()
@@ -238,20 +230,11 @@ class StreamActivity : AppCompatActivity()
 		{
 			if(viewModel.session.state.value == StreamStateConnected)
 			{
-				if(!preferences.streamStats)
-				{
-					if(++hudSamples >= HUD_SAMPLES_PER_TICK)
-					{
-						hudSamples = 0
-						subtitles?.refresh(true)
-					}
-				}
-				else viewModel.session.session?.stats()?.let {
+				if(preferences.streamStats) viewModel.session.session?.stats()?.let {
 					hud.sampleLoss(it.packetLoss)
 					if(++hudSamples >= HUD_SAMPLES_PER_TICK)
 					{
 						hudSamples = 0
-						subtitles?.refresh(true)
 						binding.hudTextView.text = hud.tick(it)
 					}
 				}
@@ -296,22 +279,6 @@ class StreamActivity : AppCompatActivity()
 				binding.displayModeToggle.check(next)
 				showStreamMenu()
 			},
-			Item(getString(R.string.stream_menu_subtitles, when
-			{
-				!preferences.subtitlesEnabled -> getString(R.string.stream_menu_subtitles_off)
-				preferences.subtitlesLanguage == "ar" -> "العربية"
-				else -> "کوردی"
-			})) {
-				// Off → Kurdish Sorani → Arabic → Off
-				when
-				{
-					!preferences.subtitlesEnabled -> { preferences.subtitlesEnabled = true; preferences.subtitlesLanguage = "ckb" }
-					preferences.subtitlesLanguage == "ckb" -> preferences.subtitlesLanguage = "ar"
-					else -> preferences.subtitlesEnabled = false
-				}
-				subtitles?.refresh(viewModel.session.state.value == StreamStateConnected)
-				showStreamMenu()
-			},
 			Item(getString(R.string.stream_menu_fix_picture)) { viewModel.session.session?.requestIdr() },
 			Item(getString(R.string.stream_menu_settings)) {
 				keepSessionOnPause = true
@@ -338,8 +305,6 @@ class StreamActivity : AppCompatActivity()
 	{
 		super.onDestroy()
 		uiVisibilityHandler.removeCallbacks(autoReconnectRunnable)
-		subtitles?.release()
-		subtitleOverlay?.release()
 		controlsJob?.cancel()
 	}
 
@@ -410,7 +375,6 @@ class StreamActivity : AppCompatActivity()
 	{
 		if(state == StreamStateConnected)
 			autoReconnects = 0
-		subtitles?.refresh(state == StreamStateConnected)
 		if(state is StreamStateQuit && state.reason.value in AUTO_RECONNECT_REASONS && autoReconnects < MAX_AUTO_RECONNECTS && !isFinishing)
 		{
 			autoReconnects++

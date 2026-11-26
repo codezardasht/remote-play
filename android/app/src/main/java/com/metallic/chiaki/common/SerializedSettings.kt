@@ -67,16 +67,11 @@ data class SerializedPsnLogin(
 	@Json(name = "auth_token_expiry") val authTokenExpiry: String?
 )
 
-// Subtitle translation settings and Claude API key, same names as the desktop settings
+// Video settings for local play, same names as the desktop settings
 @JsonClass(generateAdapter = true)
-data class SerializedSubtitles(
-	@Json(name = "enabled") val enabled: Boolean = false,
-	@Json(name = "language") val language: String = "ckb",
-	@Json(name = "model") val model: String = Preferences.SUBTITLES_MODEL_DEFAULT,
-	@Json(name = "style") val style: Int = 0,
-	@Json(name = "instant") val instant: Boolean = true,
-	@Json(name = "show_original") val showOriginal: Boolean = false,
-	@Json(name = "claude_api_key") val claudeApiKey: String? = null
+data class SerializedVideo(
+	@Json(name = "resolution") val resolution: String = "1080p",
+	@Json(name = "fps") val fps: Int = 60
 )
 
 @JsonClass(generateAdapter = true)
@@ -84,7 +79,7 @@ data class SerializedSettings(
 	@Json(name = "registered_hosts") val registeredHosts: List<SerializedRegisteredHost>,
 	@Json(name = "manual_hosts") val manualHosts: List<SerializedManualHost>,
 	@Json(name = "psn") val psn: SerializedPsnLogin? = null,
-	@Json(name = "subtitles") val subtitles: SerializedSubtitles? = null
+	@Json(name = "video") val video: SerializedVideo? = null
 )
 {
 	companion object
@@ -265,21 +260,16 @@ private fun importSettingsFromSource(activity: Activity, buffer: okio.BufferedSo
 						it.joinToString(separator = "") { host -> "\n - ${host.host} / ${host.serverMac ?: "unregistered"}" }
 				}
 			) + (if(settings.psn?.refreshToken != null) "\n\n" + activity.getString(R.string.alert_message_import_psn) else "")
-			  + (if(settings.subtitles != null) "\n" + activity.getString(R.string.alert_message_import_subtitles,
-					if(settings.subtitles.claudeApiKey != null) activity.getString(R.string.alert_message_import_subtitles_key) else "") else ""))
+			  + (if(settings.video != null) "\n" + activity.getString(R.string.alert_message_import_video,
+					settings.video.resolution, settings.video.fps) else ""))
 			.setTitle(R.string.alert_title_import)
 			.setNegativeButton(R.string.action_import_cancel) { _, _ ->  }
 			.setPositiveButton(R.string.action_import_import) { _, _ ->
 				settings.psn?.let { if(it.refreshToken != null) Preferences(activity).psnLogin = it }
-				settings.subtitles?.let {
+				settings.video?.let { v ->
 					val p = Preferences(activity)
-					p.subtitlesEnabled = it.enabled
-					p.subtitlesLanguage = if(it.language == "ar") "ar" else "ckb"
-					p.subtitlesModel = it.model
-					p.subtitlesCoverStyle = it.style == 1
-					p.subtitlesInstant = it.instant
-					p.subtitlesShowOriginal = it.showOriginal
-					it.claudeApiKey?.let { key -> p.claudeApiKey = key }
+					Preferences.Resolution.values().firstOrNull { it.value == v.resolution }?.let { p.resolution = it }
+					Preferences.FPS.values().firstOrNull { it.value == v.fps.toString() }?.let { p.fps = it }
 				}
 				scope.launch(Dispatchers.IO) {
 					getDatabase(activity).importDao().import(settings)
