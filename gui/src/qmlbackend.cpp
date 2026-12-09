@@ -404,6 +404,15 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(&discovery_manager, &DiscoveryManager::HostsUpdated, this, &QmlBackend::updateDiscoveryHosts);
     discovery_manager.SetSettings(settings);
     setDiscoveryEnabled(true);
+
+    manual_probe_clock.start();
+    manual_probe_socket = new QUdpSocket(this);
+    if (manual_probe_socket->bind(QHostAddress::AnyIPv4, 0))
+        connect(manual_probe_socket, &QUdpSocket::readyRead, this, &QmlBackend::readManualProbeReplies);
+    manual_probe_timer = new QTimer(this);
+    connect(manual_probe_timer, &QTimer::timeout, this, &QmlBackend::probeManualHosts);
+    manual_probe_timer->start(3000);
+    QTimer::singleShot(0, this, &QmlBackend::probeManualHosts);
     connect(ControllerManager::GetInstance(), &ControllerManager::AvailableControllersUpdated, this, &QmlBackend::updateControllers);
     connect(settings_qml, &QmlSettings::allowJoystickBackgroundEventsChanged, this, &QmlBackend::setAllowJoystickBackgroundEvents);
     connect(window, &QmlMainWindow::activeChanged, this, &QmlBackend::setIsAppActive);
@@ -912,7 +921,10 @@ QVariantList QmlBackend::hosts() const
         m["name"] = host.GetHost();
         m["duid"] = "";
         m["address"] = host.GetHost();
-        m["state"] = "unknown";
+        const ManualProbe probe = manual_probes.value(host.GetHost());
+        m["state"] = probe.state;
+        m["app"] = probe.app;
+        m["titleId"] = probe.title_id;
         m["registered"] = false;
         m["display"] = discovered_manual_hosts.contains(host) ? false : true;
         if (host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC())) {
@@ -1476,6 +1488,128 @@ void QmlBackend::addManualHost(int index, const QString &address)
         hmac = registered_hosts.at(index).GetServerMAC();
     ManualHost host(-1, address, registered, hmac);
     settings->SetManualHost(host);
+}
+
+void QmlBackend::editManualHost(int index, int registeredIndex, const QString &address)
+{
+    auto server = displayServerAt(index);
+    const int id = server.manual_host.GetID();
+    if (!server.valid || id < 0 || !settings->GetManualHostExists(id) || address.trimmed().isEmpty())
+        return;
+    HostMAC hmac;
+    const QList<RegisteredHost> registered_hosts = settings->GetRegisteredHosts();
+    const bool registered = registeredIndex >= 0 && registeredIndex < registered_hosts.length();
+    if (registered)
+        hmac = registered_hosts.at(registeredIndex).GetServerMAC();
+    settings->SetManualHost(ManualHost(id, address.trimmed(), registered, hmac));
+    probeManualHosts();
+}
+
+void QmlBackend::probeManualHosts()
+{
+    // Not while streaming: nothing to show then, and the stream should have the network to itself
+    if (session || !manual_probe_socket || manual_probe_socket->state() != QAbstractSocket::BoundState)
+        return;
+    const qint64 now = manual_probe_clock.elapsed();
+    bool changed = false;
+    QSet<QString> addresses;
+    for (const auto &host : settings->GetManualHosts())
+    {
+        const QString addr = host.GetHost();
+        addresses.insert(addr);
+        const QHostAddress ip(addr);
+        if (ip.isNull() || ip.protocol() != QAbstractSocket::IPv4Protocol)
+            continue; // host names: left as unknown
+        bool ask_ps5 = true, ask_ps4 = true;
+        if (host.GetRegistered() && settings->GetRegisteredHostRegistered(host.GetMAC()))
+        {
+            const bool ps5 = chiaki_target_is_ps5(settings->GetRegisteredHost(host.GetMAC()).GetTarget());
+            ask_ps5 = ps5;
+            ask_ps4 = !ps5;
+        }
+        // Send twice, a moment apart, in case one packet is lost
+        for (int i = 0; i < 2; i++)
+        {
+            QTimer::singleShot(i * 300, this, [this, ip, ask_ps5, ask_ps4]() {
+                if (!manual_probe_socket)
+                    return;
+                if (ask_ps5)
+                    manual_probe_socket->writeDatagram(QByteArray("SRCH * HTTP/1.1\ndevice-discovery-protocol-version:")
+                        + CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS5 + "\n", ip, CHIAKI_DISCOVERY_PORT_PS5);
+                if (ask_ps4)
+                    manual_probe_socket->writeDatagram(QByteArray("SRCH * HTTP/1.1\ndevice-discovery-protocol-version:")
+                        + CHIAKI_DISCOVERY_PROTOCOL_VERSION_PS4 + "\n", ip, CHIAKI_DISCOVERY_PORT_PS4);
+            });
+        }
+        ManualProbe &probe = manual_probes[addr];
+        if (probe.first_ask_ms < 0)
+            probe.first_ask_ms = now;
+        // No answer to the last two rounds: not reachable from here (off, unplugged or another network)
+        const qint64 since = probe.last_reply_ms >= 0 ? now - probe.last_reply_ms : now - probe.first_ask_ms;
+        if (since > 7000 && probe.state != "unreachable")
+        {
+            probe.state = "unreachable";
+            probe.app.clear();
+            probe.title_id.clear();
+            changed = true;
+        }
+    }
+    for (auto it = manual_probes.begin(); it != manual_probes.end();)
+        it = addresses.contains(it.key()) ? std::next(it) : manual_probes.erase(it);
+    if (changed)
+        emit hostsChanged();
+}
+
+void QmlBackend::readManualProbeReplies()
+{
+    bool changed = false;
+    while (manual_probe_socket->hasPendingDatagrams())
+    {
+        QHostAddress sender;
+        QByteArray reply(static_cast<int>(manual_probe_socket->pendingDatagramSize()), 0);
+        manual_probe_socket->readDatagram(reply.data(), reply.size(), &sender);
+        const QString addr = QHostAddress(sender.toIPv4Address()).toString();
+        if (!manual_probes.contains(addr))
+            continue;
+        const QList<QByteArray> lines = reply.split('\n');
+        const QByteArray first = lines.value(0);
+        QString state;
+        if (first.contains(" 200 "))
+            state = QStringLiteral("ready");
+        else if (first.contains(" 620 "))
+            state = QStringLiteral("standby");
+        if (state.isEmpty())
+            continue;
+        QString app, title_id;
+        for (const QByteArray &line : lines)
+        {
+            const int colon = line.indexOf(':');
+            if (colon <= 0)
+                continue;
+            const QByteArray key = line.left(colon).trimmed().toLower();
+            const QString value = QString::fromUtf8(line.mid(colon + 1).trimmed());
+            if (key == "running-app-name")
+                app = value;
+            else if (key == "running-app-titleid")
+                title_id = value;
+        }
+        if (state != "ready")
+        {
+            app.clear();
+            title_id.clear();
+        }
+        ManualProbe &probe = manual_probes[addr];
+        probe.last_reply_ms = manual_probe_clock.elapsed();
+        if (probe.state != state || probe.app != app || probe.title_id != title_id)
+        {
+            probe.state = state;
+            probe.app = app;
+            probe.title_id = title_id;
+            changed = true;
+        }
+    }
+    if (changed)
+        emit hostsChanged();
 }
 
 void QmlBackend::hideHost(const QString &mac_string, const QString &host_nickname)

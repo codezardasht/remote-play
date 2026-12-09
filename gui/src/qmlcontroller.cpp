@@ -22,6 +22,7 @@ static QVector<QPair<uint32_t, Qt::Key>> key_map = {
     { CHIAKI_CONTROLLER_BUTTON_OPTIONS, Qt::Key_Menu },
     { CHIAKI_CONTROLLER_BUTTON_L3, Qt::Key_F1},
     { CHIAKI_CONTROLLER_BUTTON_R3, Qt::Key_F2},
+    { CHIAKI_CONTROLLER_BUTTON_SHARE, Qt::Key_F3},
 };
 
 QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObject *parent)

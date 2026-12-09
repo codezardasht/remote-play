@@ -150,8 +150,9 @@ Item {
         stack.replace(stack.get(0), psnViewComponent, {}, StackView.Immediate)
     }
 
-    function showManualHostDialog() {
-        stack.push(manualHostDialogComponent);
+    // With editIndex: change that manually added console (its address and registered console)
+    function showManualHostDialog(editIndex = -1, address = "", mac = "") {
+        stack.push(manualHostDialogComponent, { editIndex: editIndex, initialAddress: address, initialMac: mac });
     }
 
     function showConfirmDialog(title, text, callback, rejectCallback = null) {

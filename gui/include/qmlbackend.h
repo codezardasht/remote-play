@@ -15,6 +15,11 @@
 #include <QFutureWatcher>
 #include <QFuture>
 #include <QAtomicInteger>
+#include <QHash>
+#include <QElapsedTimer>
+
+class QUdpSocket;
+class QTimer;
 #ifdef CHIAKI_HAVE_WEBENGINE
 #include <QQuickWebEngineProfile>
 #include <QWebEngineUrlRequestInterceptor>
@@ -189,6 +194,8 @@ public:
     Q_INVOKABLE void deleteHost(int index);
     Q_INVOKABLE void wakeUpHost(int index, QString nickname = QString());
     Q_INVOKABLE void addManualHost(int index, const QString &address);
+    // Changes a manually added console in place: new address and/or the registered console it belongs to
+    Q_INVOKABLE void editManualHost(int index, int registeredIndex, const QString &address);
     Q_INVOKABLE void hideHost(const QString &mac_string, const QString &host_nickname);
     Q_INVOKABLE void unhideHost(const QString &mac_string);
     Q_INVOKABLE bool registerHost(const QString &host, const QString &psn_id, const QString &pin, const QString &cpin, bool broadcast, int target, const QJSValue &callback);
@@ -311,6 +318,23 @@ private:
     QThread psn_connection_thread;
     PsnConnectState psn_connect_state;
     DiscoveryManager discovery_manager;
+
+    // Manually added consoles are asked directly whether they are on (broadcast discovery doesn't reach
+    // other networks), like the Android app does
+    struct ManualProbe
+    {
+        QString state = "unknown";   // ready, standby, unreachable, unknown (not asked yet)
+        QString app;
+        QString title_id;
+        qint64 last_reply_ms = -1;
+        qint64 first_ask_ms = -1;
+    };
+    QHash<QString, ManualProbe> manual_probes; // by address
+    QUdpSocket *manual_probe_socket = {};
+    QTimer *manual_probe_timer = {};
+    QElapsedTimer manual_probe_clock;
+    void probeManualHosts();
+    void readManualProbeReplies();
     QList<QString> waking_sleeping_nicknames;
     QHash<int, QmlController*> controllers;
     DisplayServer regist_dialog_server;

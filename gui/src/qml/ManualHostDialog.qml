@@ -8,12 +8,35 @@ import org.streetpea.chiaking
 import "controls" as C
 
 DialogView {
-    title: qsTr("Add Manual Console")
-    buttonText: qsTr("Add")
+    // -1 adds a console; otherwise the console list index of the manually added console to change
+    property int editIndex: -1
+    property string initialAddress: ""
+    property string initialMac: ""
+
+    title: editIndex >= 0 ? qsTr("Edit Manual Console") : qsTr("Add Manual Console")
+    buttonText: editIndex >= 0 ? qsTr("Save") : qsTr("Add")
     buttonEnabled: hostField.text.trim() && (consoleCombo.model[consoleCombo.currentIndex].index != -1)
     onAccepted: {
-        Chiaki.addManualHost(consoleCombo.model[consoleCombo.currentIndex].index, hostField.text.trim());
+        if (editIndex >= 0)
+            Chiaki.editManualHost(editIndex, consoleCombo.model[consoleCombo.currentIndex].index, hostField.text.trim());
+        else
+            Chiaki.addManualHost(consoleCombo.model[consoleCombo.currentIndex].index, hostField.text.trim());
         close();
+    }
+
+    Component.onCompleted: {
+        if (editIndex < 0)
+            return;
+        hostField.text = initialAddress;
+        // Preselect the registered console this one belongs to (or "Register on first Connection")
+        const hosts = Chiaki.settings.registeredHosts;
+        let pick = consoleCombo.model.length - 1;
+        for (let i = 0; i < consoleCombo.model.length; ++i) {
+            const r = consoleCombo.model[i].index;
+            if (r >= 0 && r < hosts.length && initialMac && hosts[r].mac.replace(/:/g, "").toLowerCase() === initialMac.replace(/:/g, "").toLowerCase())
+                pick = i;
+        }
+        consoleCombo.currentIndex = pick;
     }
 
     Item {

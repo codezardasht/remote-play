@@ -124,6 +124,8 @@ Item {
             return qsTr("Ready");
         if (host.state == "standby")
             return qsTr("Rest Mode");
+        if (host.state == "unreachable")
+            return qsTr("Not Reachable");
         return host.state ? host.state.charAt(0).toUpperCase() + host.state.slice(1) : qsTr("Unknown");
     }
 
@@ -166,6 +168,10 @@ Item {
             break;
         case Qt.Key_F2:
             root.showManualHostDialog();
+            event.accepted = true;
+            break;
+        case Qt.Key_F3:
+            if (hostsView.currentItem) hostsView.currentItem.editHost();
             event.accepted = true;
             break;
         }
@@ -377,6 +383,11 @@ Item {
                     root.showConfirmDialog(qsTr("Delete Console"), qsTr("Are you sure you want to delete this console?"), () => {Chiaki.deleteHost(index)});
                 else if (modelData.discovered && !modelData.registered)
                     root.showConfirmDialog(qsTr("Hide Console"), qsTr("Are you sure you want to hide this console?") + "\n\n" + qsTr("Note: You can unhide from the Consoles section of the Settings under Hidden Consoles"), () => Chiaki.hideHost(modelData.mac, modelData.name));
+            }
+
+            function editHost() {
+                if (modelData.manual)
+                    root.showManualHostDialog(index, modelData.address, modelData.mac || "");
             }
 
             function setConsolePin() {
@@ -647,6 +658,13 @@ Item {
                 }
 
                 PSButton {
+                    text: qsTr("Edit")
+                    focusPolicy: Qt.NoFocus
+                    visible: details.host && details.host.manual
+                    onClicked: if (hostsView.currentItem) hostsView.currentItem.editHost()
+                }
+
+                PSButton {
                     text: details.host && details.host.manual ? qsTr("Delete") : qsTr("Hide")
                     glyph: root.controllerButton("box")
                     focusPolicy: Qt.NoFocus
@@ -676,9 +694,9 @@ Item {
                             chips.push(h.registered ? qsTr("Registered") : qsTr("Unregistered"));
                         if (!h.duid)
                             chips.push(h.discovered ? (h.manual ? qsTr("Discovered + Manual") : qsTr("Discovered")) : qsTr("Manual"));
-                        if (!h.duid && h.discovered && h.app)
+                        if (!h.duid && h.app)
                             chips.push(qsTr("Playing  %1").arg(h.app));
-                        if (!h.duid && h.discovered && h.titleId)
+                        if (!h.duid && h.titleId)
                             chips.push(qsTr("Title ID  %1").arg(h.titleId));
                         return chips;
                     }
