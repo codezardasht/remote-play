@@ -30,6 +30,9 @@ ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *dec
 	atomic_init(&decoder->input_waits, 0);
 	atomic_init(&decoder->input_wait_max_us, 0);
 	atomic_init(&decoder->input_failed, 0);
+	atomic_init(&decoder->input_late, 0);
+	atomic_init(&decoder->input_max_gap_us, 0);
+	decoder->input_last_us = 0;
 	atomic_init(&decoder->out_width, 0);
 	atomic_init(&decoder->out_height, 0);
 	return chiaki_mutex_init(&decoder->codec_mutex, false);
@@ -182,6 +185,18 @@ bool android_chiaki_video_decoder_video_sample(uint8_t *buf, size_t buf_size, in
 	}
 
 	atomic_fetch_add(&decoder->frames_input, 1);
+	{
+		struct timespec ts;
+		clock_gettime(CLOCK_MONOTONIC, &ts);
+		int64_t now_us = (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+		if(decoder->input_last_us)
+		{
+			int64_t gap = now_us - decoder->input_last_us;
+			if(gap > 25000) atomic_fetch_add(&decoder->input_late, 1);
+			if(gap > (int64_t)atomic_load(&decoder->input_max_gap_us)) atomic_store(&decoder->input_max_gap_us, (unsigned int)gap);
+		}
+		decoder->input_last_us = now_us;
+	}
 	while(buf_size > 0)
 	{
 		ssize_t codec_buf_index = AMediaCodec_dequeueInputBuffer(decoder->codec, 0);
@@ -263,9 +278,10 @@ static void *android_chiaki_video_decoder_output_thread_func(void *user)
 				if(++pace_frames >= 600)
 				{
 					CHIAKI_LOGI(decoder->log, "Video pacing: %d frames in %.2f s, longest gap %d ms, %d gaps over 25 ms, %d over 50 ms; "
-						"%u frames in, %u waited for an input buffer (longest %u ms), %u dropped",
+						"%u frames in (%u arrived over 25 ms late, longest gap %u ms), %u waited for an input buffer (longest %u ms), %u dropped",
 						pace_frames, (now_us - pace_start_us) / 1e6, (int)(pace_max_gap / 1000), pace_late, pace_very_late,
-						atomic_exchange(&decoder->frames_input, 0), atomic_exchange(&decoder->input_waits, 0),
+						atomic_exchange(&decoder->frames_input, 0), atomic_exchange(&decoder->input_late, 0),
+						atomic_exchange(&decoder->input_max_gap_us, 0) / 1000, atomic_exchange(&decoder->input_waits, 0),
 						atomic_exchange(&decoder->input_wait_max_us, 0) / 1000, atomic_exchange(&decoder->input_failed, 0));
 					pace_frames = 0; pace_late = 0; pace_very_late = 0; pace_max_gap = 0; pace_start_us = now_us;
 				}

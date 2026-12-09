@@ -71,7 +71,9 @@ data class SerializedPsnLogin(
 @JsonClass(generateAdapter = true)
 data class SerializedVideo(
 	@Json(name = "resolution") val resolution: String = "1080p",
-	@Json(name = "fps") val fps: Int = 60
+	@Json(name = "fps") val fps: Int = 60,
+	/** kbit/s; null keeps the app's automatic value */
+	@Json(name = "bitrate") val bitrate: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -270,6 +272,7 @@ private fun importSettingsFromSource(activity: Activity, buffer: okio.BufferedSo
 					val p = Preferences(activity)
 					Preferences.Resolution.values().firstOrNull { it.value == v.resolution }?.let { p.resolution = it }
 					Preferences.FPS.values().firstOrNull { it.value == v.fps.toString() }?.let { p.fps = it }
+					v.bitrate?.let { p.bitrate = it }
 				}
 				scope.launch(Dispatchers.IO) {
 					getDatabase(activity).importDao().import(settings)
@@ -302,12 +305,23 @@ abstract class ImportDao
 
 	class IdWithMac(val id: Long, val mac: MacAddress)
 
+	@Query("DELETE FROM manual_host WHERE host IN (:hosts)")
+	abstract fun deleteManualHosts(hosts: List<String>)
+
+	@Query("DELETE FROM registered_host WHERE server_mac IN (:macs)")
+	abstract fun deleteRegisteredHosts(macs: List<MacAddress>)
+
 	@Query("SELECT id, server_mac AS mac FROM registered_host WHERE server_mac IN (:macs)")
 	abstract fun registeredHostsByMac(macs: List<MacAddress>): List<IdWithMac>
 
 	@Transaction
 	fun import(settings: SerializedSettings)
 	{
+		// Importing again replaces the same consoles instead of adding copies of them
+		if(settings.manualHosts.isNotEmpty())
+			deleteManualHosts(settings.manualHosts.map { it.host })
+		if(settings.registeredHosts.isNotEmpty())
+			deleteRegisteredHosts(settings.registeredHosts.map { it.serverMac })
 		insertRegisteredHosts(
 			settings.registeredHosts.map {
 				RegisteredHost(

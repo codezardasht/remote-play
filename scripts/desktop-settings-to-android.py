@@ -190,6 +190,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("conf", nargs="?")
     ap.add_argument("-o", "--output", default="chiaki-settings-android.json")
+    ap.add_argument("--bitrate", type=int, metavar="KBPS",
+                    help="video bitrate for the TV in kbit/s (2000-50000); default: the app's automatic value")
     ap.add_argument("--push", metavar="DEVICE", help="adb device, e.g. 192.168.1.50 or 192.168.1.50:5555")
     args = ap.parse_args()
 
@@ -200,13 +202,18 @@ def main():
             sys.exit("Chiaki.conf not found; pass its path")
 
     data = convert(conf)
+    if args.bitrate:
+        v = data["settings"].get("video") or {"resolution": "1080p", "fps": 60}
+        v["bitrate"] = max(2000, min(50000, args.bitrate))
+        data["settings"]["video"] = v
     fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f, indent=2)
     st = data["settings"]
     print(f"Wrote {args.output}: {len(st['registered_hosts'])} registered console(s), "
           f"{len(st['manual_hosts'])} manual host(s), PSN login: {'yes' if st['psn'] else 'no'}, "
-          f"video: {st['video']['resolution'] + ' ' + str(st['video']['fps']) + ' fps' if st['video'] else 'no'}")
+          f"video: {st['video']['resolution'] + ' ' + str(st['video']['fps']) + ' fps' if st['video'] else 'no'}"
+          f"{', ' + str(st['video']['bitrate']) + ' kbit/s' if st['video'] and st['video'].get('bitrate') else ''}")
 
     if args.push:
         dev = args.push if ":" in args.push else args.push + ":5555"
